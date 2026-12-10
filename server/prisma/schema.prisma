@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  aiConsent    Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  pet           Pet?
+  moodEntries   MoodEntry[]
+  journalEntries JournalEntry[]
+  habits        Habit[]
+  habitLogs     HabitLog[]
+  activityLogs  ActivityLog[]
+  conversations Conversation[]
+  chatMessages  ChatMessage[]
+}
+
+model Pet {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String    @default("Mochi")
+  level         Int       @default(1)
+  xp            Int       @default(0)
+  coins         Int       @default(60)
+  hunger        Int       @default(80)
+  happiness     Int       @default(80)
+  energy        Int       @default(85)
+  stage         String    @default("Egg")
+  equippedHat   String?
+  equippedBg    String    @default("bg-lavender")
+  unlockedItems String    @default("[\"bg-lavender\"]")
+  lastFedAt     DateTime?
+  lastPlayedAt  DateTime?
+  lastNappedAt  DateTime?
+  lastCuddledAt DateTime?
+  sleepingUntil DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model MoodEntry {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateKey         String
+  mood            String
+  moodScore       Int
+  noteEncrypted   String?
+  triggers        String   @default("[]")
+  aiSentiment     String?
+  aiPatterns      String?
+  aiTip           String?
+  safetyTriggered Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId, dateKey])
+  @@index([userId, createdAt])
+}
+
+model JournalEntry {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  titleEncrypted   String?
+  contentEncrypted String
+  moodTag          String?
+  triggers         String   @default("[]")
+  aiSentiment      String?
+  aiPatterns       String?
+  aiTip            String?
+  safetyTriggered  Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+model Habit {
+  id                String     @id @default(cuid())
+  userId            String
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title             String
+  category          String     @default("wellness")
+  isSleepTracker    Boolean    @default(false)
+  targetValue       Float?
+  unit              String?
+  currentStreak     Int        @default(0)
+  longestStreak     Int        @default(0)
+  lastCompletedDate String?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  logs              HabitLog[]
+
+  @@index([userId])
+}
+
+model HabitLog {
+  id        String   @id @default(cuid())
+  habitId   String
+  habit     Habit    @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateKey   String
+  completed Boolean  @default(true)
+  value     Float?
+  createdAt DateTime @default(now())
+
+  @@unique([habitId, dateKey])
+  @@index([userId, dateKey])
+}
+
+model ActivityLog {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityType     String
+  durationSeconds  Int
+  payloadEncrypted String?
+  xpEarned         Int      @default(0)
+  coinsEarned      Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Conversation {
+  id                 String        @id @default(cuid())
+  userId             String
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title              String        @default("New Check-in")
+  includeMoodContext Boolean       @default(true)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  messages           ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id               String       @id @default(cuid())
+  conversationId   String
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role             String
+  contentEncrypted String
+  safetyTriggered  Boolean      @default(false)
+  createdAt        DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}

@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    background: linear-gradient(155deg, #faf7ff 0%, #f3e8ff 45%, #e0f2fe 100%);
+    min-height: 100vh;
+    color: #1e1b4b;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+  }
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(168, 85, 247, 0.14);
+  box-shadow: 0 10px 30px -12px rgba(168, 85, 247, 0.14);
+}

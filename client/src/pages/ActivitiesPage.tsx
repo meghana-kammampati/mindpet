@@ -121,6 +121,21 @@ export function ActivitiesPage() {
   const [elapsed, setElapsed] = useState(0);
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
   const [toast, setToast] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Timed activity targets (seconds)
+  const BOX_BREATHING_TOTAL = 64; // 4 full 4-4-4-4 cycles
+  const MEDITATION_TOTAL = 120;
+  const DESK_BREAK_TOTAL = DESK_STRETCHES.reduce((sum, s) => sum + s.seconds, 0);
+
+  const activeTargetSeconds =
+    selected === "box-breathing"
+      ? BOX_BREATHING_TOTAL
+      : selected === "meditation"
+      ? MEDITATION_TOTAL
+      : selected === "desk-break"
+      ? DESK_BREAK_TOTAL
+      : null;
 
   // Box Breathing phase
   const breathCycle = elapsed % 16;
@@ -132,9 +147,9 @@ export function ActivitiesPage() {
       : breathCycle < 12
       ? "Exhale"
       : "Hold";
+  const boxBreathingDone = elapsed >= BOX_BREATHING_TOTAL;
 
   // Meditation timer (120s)
-  const MEDITATION_TOTAL = 120;
   const meditationRemaining = Math.max(0, MEDITATION_TOTAL - elapsed);
   const meditationPromptIndex = Math.min(
     MEDITATION_PROMPTS.length - 1,
@@ -160,7 +175,50 @@ export function ActivitiesPage() {
 
   // Desk Break
   const stretchIndex = Math.min(DESK_STRETCHES.length - 1, Math.floor(elapsed / 20));
-  const stretchStepRemaining = 20 - (elapsed % 20);
+  const stretchStepRemaining =
+    elapsed >= DESK_BREAK_TOTAL ? 0 : 20 - (elapsed % 20);
+
+  const isActivityCompleted =
+    selected === "box-breathing"
+      ? elapsed >= BOX_BREATHING_TOTAL
+      : selected === "meditation"
+      ? elapsed >= MEDITATION_TOTAL
+      : selected === "desk-break"
+      ? elapsed >= DESK_BREAK_TOTAL
+      : selected === "grounding"
+      ? groundingChecked.every(Boolean)
+      : selected === "cbt-reflection"
+      ? Boolean(
+          cbtAutoThought.trim() && cbtEvidence.trim() && cbtBalanced.trim()
+        )
+      : selected === "gratitude"
+      ? gratitudeItems.every((item) => item.trim().length > 0)
+      : false;
+
+  const completionHint =
+    selected === "box-breathing"
+      ? isActivityCompleted
+        ? "4 breathing cycles complete — ready to claim!"
+        : `Complete all 4 cycles (${Math.max(0, BOX_BREATHING_TOTAL - elapsed)}s left) to claim`
+      : selected === "meditation"
+      ? isActivityCompleted
+        ? "Meditation complete — ready to claim!"
+        : `Finish the 2-min meditation timer (${meditationRemaining}s left) to claim`
+      : selected === "desk-break"
+      ? isActivityCompleted
+        ? "All 4 stretches complete — ready to claim!"
+        : `Complete all 4 stretch steps (${Math.max(0, DESK_BREAK_TOTAL - elapsed)}s left) to claim`
+      : selected === "grounding"
+      ? isActivityCompleted
+        ? "All 5 sensory anchors checked — ready to claim!"
+        : `Check all 5 sensory steps (${groundingChecked.filter(Boolean).length}/5) to claim`
+      : selected === "cbt-reflection"
+      ? isActivityCompleted
+        ? "Reflection complete — ready to claim!"
+        : "Complete all 3 CBT reflection prompts to claim"
+      : isActivityCompleted
+      ? "All 3 gratitude items filled — ready to claim!"
+      : `Fill all 3 gratitude items (${gratitudeItems.filter((i) => i.trim()).length}/3) to claim`;
 
   const loadLogs = async () => {
     try {
@@ -178,10 +236,17 @@ export function ActivitiesPage() {
   useEffect(() => {
     if (status !== "running") return;
     const id = setInterval(() => {
-      setElapsed((prev) => prev + 1);
+      setElapsed((prev) => {
+        const next = prev + 1;
+        if (activeTargetSeconds !== null && next >= activeTargetSeconds) {
+          setStatus("idle");
+          return activeTargetSeconds;
+        }
+        return next;
+      });
     }, 1000);
     return () => clearInterval(id);
-  }, [status]);
+  }, [status, activeTargetSeconds]);
 
   const selectActivity = (id: ActivityId) => {
     setSelected(id);
@@ -191,13 +256,14 @@ export function ActivitiesPage() {
   };
 
   const handleComplete = async () => {
+    if (!isActivityCompleted || submitting) return;
     let payload: Record<string, unknown> | null = null;
 
     if (selected === "grounding") {
       payload = { checkedCount: groundingChecked.filter(Boolean).length };
     } else if (selected === "cbt-reflection") {
-      if (!cbtAutoThought.trim() || !cbtBalanced.trim()) {
-        setToast("Please fill in your automatic thought and balanced thought first.");
+      if (!cbtAutoThought.trim() || !cbtEvidence.trim() || !cbtBalanced.trim()) {
+        setToast("Please complete all 3 CBT reflection prompts first.");
         return;
       }
       payload = {
@@ -214,6 +280,7 @@ export function ActivitiesPage() {
       payload = { items: cleaned };
     }
 
+    setSubmitting(true);
     try {
       const res = await apiRequest<{ log: ActivityLogItem; pet: Pet }>("/api/activities", {
         method: "POST",
@@ -243,6 +310,8 @@ export function ActivitiesPage() {
       await loadLogs();
     } catch (err) {
       setToast(err instanceof Error ? err.message : "Failed to save activity.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -301,8 +370,9 @@ export function ActivitiesPage() {
             {status === "idle" && (
               <button
                 type="button"
+                disabled={activeTargetSeconds !== null && elapsed >= activeTargetSeconds}
                 onClick={() => setStatus("running")}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#9333EA]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#9333EA] disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Play className="h-3.5 w-3.5" />
                 Start
@@ -341,14 +411,18 @@ export function ActivitiesPage() {
             </button>
             <button
               type="button"
+              disabled={!isActivityCompleted || submitting}
               onClick={handleComplete}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-600"
+              title={completionHint}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-600 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Complete &amp; Claim
+              {submitting ? "Claiming..." : "Complete & Claim"}
             </button>
           </div>
         </div>
+
+        <p className="text-xs font-medium text-purple-700">{completionHint}</p>
 
         {toast && (
           <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-sm font-semibold text-emerald-800">
@@ -381,15 +455,24 @@ export function ActivitiesPage() {
                 className="flex h-36 w-36 flex-col items-center justify-center rounded-full bg-gradient-to-br from-[#A855F7] to-[#38BDF8] text-white shadow-xl"
               >
                 <span className="text-lg font-extrabold">
-                  {status === "idle" ? "Ready" : breathPhase}
+                  {boxBreathingDone
+                    ? "Done!"
+                    : status === "idle"
+                    ? "Ready"
+                    : breathPhase}
                 </span>
                 <span className="text-xs opacity-90">
-                  {status === "idle" ? "Press Start" : `${4 - (breathCycle % 4)}s`}
+                  {boxBreathingDone
+                    ? "Claim XP"
+                    : status === "idle"
+                    ? "Press Start"
+                    : `${4 - (breathCycle % 4)}s`}
                 </span>
               </motion.div>
             </div>
             <p className="mt-4 text-xs font-semibold text-purple-700">
-              Elapsed: {elapsed}s
+              Cycle {Math.min(4, Math.floor(elapsed / 16) + 1)} of 4 · {elapsed}s /{" "}
+              {BOX_BREATHING_TOTAL}s
             </p>
           </div>
         )}

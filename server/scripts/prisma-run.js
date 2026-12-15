@@ -7,11 +7,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootEnvPath = path.resolve(__dirname, "../../.env");
 dotenv.config({ path: rootEnvPath });
 
-if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = "file:./dev.db";
-}
-
 const args = process.argv.slice(2);
+if (args[0] === "generate" && (!process.env.DATABASE_URL || process.env.DATABASE_URL.startsWith("file:"))) {
+  process.env.DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/postgres";
+}
 const prismaBin = path.resolve(
   __dirname,
   "../node_modules/.bin",

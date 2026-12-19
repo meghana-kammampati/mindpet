@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Wind,
@@ -11,6 +11,9 @@ import {
   Pause,
   CheckCircle2,
   RotateCcw,
+  Volume2,
+  VolumeX,
+  Bell,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -122,6 +125,80 @@ export function ActivitiesPage() {
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
   const [toast, setToast] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [meditationCompleteNotice, setMeditationCompleteNotice] = useState(false);
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const activeNodesRef = useRef<OscillatorNode[]>([]);
+  const chimeFiredRef = useRef(false);
+  const soundEnabledRef = useRef(soundEnabled);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  const stopScheduledChimes = () => {
+    for (const osc of activeNodesRef.current) {
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {
+        // Ignore already-stopped oscillators
+      }
+    }
+    activeNodesRef.current = [];
+  };
+
+  const ensureAudioContext = async (): Promise<AudioContext | null> => {
+    if (typeof window === "undefined") return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+      audioCtxRef.current = new AudioCtx();
+    }
+    if (audioCtxRef.current.state === "suspended") {
+      await audioCtxRef.current.resume().catch(() => {});
+    }
+    return audioCtxRef.current;
+  };
+
+  const playMeditationChime = async (force = false) => {
+    if (!force && !soundEnabledRef.current) return;
+    const ctx = await ensureAudioContext();
+    if (!ctx) return;
+
+    stopScheduledChimes();
+    // Soft C5 -> E5 -> G5 warm singing-bowl chime sequence
+    const notes = [523.25, 659.25, 783.99];
+    const now = ctx.currentTime;
+
+    notes.forEach((freq, idx) => {
+      const startAt = now + idx * 0.45;
+      const duration = 2.0;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, startAt);
+
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.16, startAt + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(startAt);
+      osc.stop(startAt + duration + 0.05);
+      osc.onended = () => {
+        activeNodesRef.current = activeNodesRef.current.filter((n) => n !== osc);
+      };
+      activeNodesRef.current.push(osc);
+    });
+  };
 
   // Timed activity targets (seconds)
   const BOX_BREATHING_TOTAL = 64; // 4 full 4-4-4-4 cycles
@@ -231,6 +308,13 @@ export function ActivitiesPage() {
 
   useEffect(() => {
     loadLogs();
+    return () => {
+      stopScheduledChimes();
+      if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        audioCtxRef.current.close().catch(() => {});
+      }
+      audioCtxRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -239,7 +323,6 @@ export function ActivitiesPage() {
       setElapsed((prev) => {
         const next = prev + 1;
         if (activeTargetSeconds !== null && next >= activeTargetSeconds) {
-          setStatus("idle");
           return activeTargetSeconds;
         }
         return next;
@@ -248,7 +331,22 @@ export function ActivitiesPage() {
     return () => clearInterval(id);
   }, [status, activeTargetSeconds]);
 
+  useEffect(() => {
+    if (activeTargetSeconds === null || elapsed < activeTargetSeconds) return;
+    if (status === "running") {
+      setStatus("idle");
+    }
+    if (selected === "meditation" && !chimeFiredRef.current) {
+      chimeFiredRef.current = true;
+      setMeditationCompleteNotice(true);
+      void playMeditationChime(false);
+    }
+  }, [elapsed, activeTargetSeconds, status, selected]);
+
   const selectActivity = (id: ActivityId) => {
+    stopScheduledChimes();
+    chimeFiredRef.current = false;
+    setMeditationCompleteNotice(false);
     setSelected(id);
     setStatus("idle");
     setElapsed(0);
@@ -296,6 +394,9 @@ export function ActivitiesPage() {
       );
       setStatus("idle");
       setElapsed(0);
+      stopScheduledChimes();
+      chimeFiredRef.current = false;
+      setMeditationCompleteNotice(false);
       if (selected === "cbt-reflection") {
         setCbtAutoThought("");
         setCbtEvidence("");
@@ -367,11 +468,53 @@ export function ActivitiesPage() {
             <p className="text-xs text-slate-500">{activeMeta.subtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {selected === "meditation" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !soundEnabled;
+                    setSoundEnabled(next);
+                    if (!next) {
+                      stopScheduledChimes();
+                    } else {
+                      void ensureAudioContext();
+                    }
+                  }}
+                  aria-label={soundEnabled ? "Mute completion chime" : "Unmute completion chime"}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-semibold text-purple-800 hover:bg-purple-50"
+                >
+                  {soundEnabled ? (
+                    <Volume2 className="h-3.5 w-3.5 text-[#A855F7]" />
+                  ) : (
+                    <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+                  )}
+                  {soundEnabled ? "Sound On" : "Muted"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void playMeditationChime(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-purple-50"
+                >
+                  <Bell className="h-3.5 w-3.5 text-[#A855F7]" />
+                  Test Sound
+                </button>
+              </>
+            )}
             {status === "idle" && (
               <button
                 type="button"
                 disabled={activeTargetSeconds !== null && elapsed >= activeTargetSeconds}
-                onClick={() => setStatus("running")}
+                onClick={() => {
+                  if (selected === "meditation") {
+                    chimeFiredRef.current = false;
+                    setMeditationCompleteNotice(false);
+                    if (soundEnabled) {
+                      void ensureAudioContext();
+                    }
+                  }
+                  setStatus("running");
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#9333EA] disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Play className="h-3.5 w-3.5" />
@@ -391,7 +534,12 @@ export function ActivitiesPage() {
             {status === "paused" && (
               <button
                 type="button"
-                onClick={() => setStatus("running")}
+                onClick={() => {
+                  if (selected === "meditation" && soundEnabled) {
+                    void ensureAudioContext();
+                  }
+                  setStatus("running");
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#9333EA]"
               >
                 <Play className="h-3.5 w-3.5" />
@@ -401,6 +549,9 @@ export function ActivitiesPage() {
             <button
               type="button"
               onClick={() => {
+                stopScheduledChimes();
+                chimeFiredRef.current = false;
+                setMeditationCompleteNotice(false);
                 setStatus("idle");
                 setElapsed(0);
               }}
@@ -422,7 +573,15 @@ export function ActivitiesPage() {
           </div>
         </div>
 
-        <p className="text-xs font-medium text-purple-700">{completionHint}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-purple-700">{completionHint}</p>
+          {selected === "meditation" && meditationCompleteNotice && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-700">
+              <Bell className="h-3.5 w-3.5" />
+              Session complete!
+            </span>
+          )}
+        </div>
 
         {toast && (
           <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-sm font-semibold text-emerald-800">

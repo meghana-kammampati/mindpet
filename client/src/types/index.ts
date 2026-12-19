@@ -20,6 +20,9 @@ export interface Pet {
   equippedHat: string | null;
   equippedBg: string;
   unlockedItems: string[];
+  roomDecor?: string[];
+  lampOverride?: "on" | "off" | null;
+  windowWeather?: "auto" | "rainy";
   isSleeping?: boolean;
   sleepRemainingMs?: number;
   cooldowns?: {
@@ -28,6 +31,59 @@ export interface Pet {
     napMs: number;
     cuddleMs: number;
   };
+}
+
+export interface ShopItem {
+  id: string;
+  type: "hat" | "bg" | "decor";
+  category: "Hats" | "Rooms";
+  name: string;
+  cost: number;
+  rarity: "Common" | "Rare" | "Milestone";
+  description: string;
+  milestone?: {
+    kind: "sleep7h" | "activities";
+    target: number;
+    unitLabel: string;
+  };
+  milestoneProgress?: {
+    current: number;
+    rawCurrent: number;
+    target: number;
+    met: boolean;
+    label: string;
+  };
+}
+
+export interface ConsumableItem {
+  id: string;
+  type: "treat";
+  category: "Treats";
+  name: string;
+  cost: number;
+  rarity: "Common" | "Rare";
+  energyDelta: number;
+  happinessDelta: number;
+  hungerDelta: number;
+  xpDelta: number;
+  description: string;
+}
+
+export interface PetConsumableLog {
+  id: string;
+  itemId: string;
+  itemName: string;
+  coinsSpent: number;
+  energyDelta: number;
+  happinessDelta: number;
+  hungerDelta: number;
+  createdAt: string;
+}
+
+export interface PetWellnessStats {
+  topHabitStreak: number;
+  sleep7hDays: number;
+  activityCount: number;
 }
 
 export interface CrisisResource {

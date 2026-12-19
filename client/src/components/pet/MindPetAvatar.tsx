@@ -4,10 +4,11 @@ import { Heart, Sparkles } from "lucide-react";
 interface MindPetAvatarProps {
   name?: string;
   stage?: string;
-  state?: "idle" | "eating" | "playing" | "sleeping" | "cuddling" | "happy";
+  state?: "idle" | "eating" | "playing" | "sleeping" | "cuddling" | "happy" | "celebrating";
   size?: "sm" | "md" | "lg";
   hat?: string | null;
   bg?: string;
+  transparentBg?: boolean;
   onClick?: () => void;
 }
 
@@ -31,6 +32,7 @@ export function MindPetAvatar({
   size = "md",
   hat = null,
   bg = "bg-lavender",
+  transparentBg = false,
   onClick,
 }: MindPetAvatarProps) {
   const isNight = bg === "bg-night";
@@ -44,14 +46,16 @@ export function MindPetAvatar({
       type="button"
       onClick={onClick}
       aria-label={`${name} (${stage})`}
-      className={`relative flex items-center justify-center rounded-full bg-gradient-to-br ${
-        BG_CLASSES[bg] || BG_CLASSES["bg-lavender"]
-      } border-2 border-[#E9D5FF] shadow-[0_14px_34px_-10px_rgba(168,85,247,0.32)] ${
-        SIZE_CLASSES[size]
-      } ${onClick ? "cursor-pointer" : "cursor-default"} select-none`}
+      className={`relative flex items-center justify-center ${
+        transparentBg
+          ? "bg-transparent"
+          : `rounded-full bg-gradient-to-br ${
+              BG_CLASSES[bg] || BG_CLASSES["bg-lavender"]
+            } border-2 border-[#E9D5FF] shadow-[0_14px_34px_-10px_rgba(168,85,247,0.32)]`
+      } ${SIZE_CLASSES[size]} ${onClick ? "cursor-pointer" : "cursor-default"} select-none`}
       animate={
-        state === "playing"
-          ? { y: [0, -14, 0], rotate: [0, -6, 6, 0] }
+        state === "playing" || state === "celebrating"
+          ? { y: [0, -16, 0], rotate: [0, -6, 6, 0], scale: [1, 1.06, 1] }
           : state === "eating"
           ? { scale: [1, 1.07, 0.97, 1.04, 1] }
           : state === "cuddling"
@@ -61,7 +65,7 @@ export function MindPetAvatar({
           : { y: [0, -5, 0] }
       }
       transition={{
-        duration: state === "playing" ? 0.9 : 3.2,
+        duration: state === "playing" || state === "celebrating" ? 0.75 : 3.2,
         repeat: Infinity,
         ease: "easeInOut",
       }}
@@ -69,7 +73,7 @@ export function MindPetAvatar({
       whileTap={onClick ? { scale: 0.94 } : undefined}
     >
       {/* Night stars */}
-      {isNight && (
+      {isNight && !transparentBg && (
         <span className="pointer-events-none absolute inset-3 rounded-full opacity-70">
           <span className="absolute left-3 top-3 h-1.5 w-1.5 rounded-full bg-amber-200 animate-pulse" />
           <span className="absolute right-5 top-5 h-1 w-1 rounded-full bg-white animate-pulse" />
@@ -78,13 +82,15 @@ export function MindPetAvatar({
       )}
 
       {/* Stage badge sparkle */}
-      <motion.span
-        className="absolute -top-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#A855F7] shadow-sm border border-[#E9D5FF]"
-        animate={{ rotate: [0, 12, -10, 0] }}
-        transition={{ duration: 4, repeat: Infinity }}
-      >
-        <Sparkles className="h-3.5 w-3.5" />
-      </motion.span>
+      {!transparentBg && (
+        <motion.span
+          className="absolute -top-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#A855F7] shadow-sm border border-[#E9D5FF]"
+          animate={{ rotate: [0, 12, -10, 0] }}
+          transition={{ duration: 4, repeat: Infinity }}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+        </motion.span>
+      )}
 
       {/* Sleeping Zzz */}
       <AnimatePresence>
@@ -203,7 +209,7 @@ export function MindPetAvatar({
                 <path d="M42 61C44.5 64 48.5 64 51 61" stroke="#1E1B4B" strokeWidth="2.8" strokeLinecap="round" />
                 <path d="M69 61C71.5 64 75.5 64 78 61" stroke="#1E1B4B" strokeWidth="2.8" strokeLinecap="round" />
               </>
-            ) : state === "cuddling" || state === "happy" ? (
+            ) : state === "cuddling" || state === "happy" || state === "celebrating" ? (
               <>
                 <path d="M42 62C44 58 49 58 51 62" stroke="#1E1B4B" strokeWidth="2.8" strokeLinecap="round" />
                 <path d="M69 62C71 58 76 58 78 62" stroke="#1E1B4B" strokeWidth="2.8" strokeLinecap="round" />
@@ -218,7 +224,7 @@ export function MindPetAvatar({
             )}
 
             {/* Mouth */}
-            {state === "eating" || state === "playing" ? (
+            {state === "eating" || state === "playing" || state === "celebrating" ? (
               <ellipse cx="60" cy="72" rx="5" ry="4.5" fill="#FB7185" stroke="#1E1B4B" strokeWidth="1.8" />
             ) : isSleeping ? (
               <circle cx="60" cy="72" r="2.2" fill="#1E1B4B" opacity="0.6" />

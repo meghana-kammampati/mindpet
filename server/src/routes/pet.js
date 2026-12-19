@@ -1,7 +1,7 @@
 import express from "express";
 import { prisma } from "../config/prisma.js";
 import { requireAuth } from "../middleware/auth.js";
-import { awardPetProgress, clampStat } from "../utils/petGrowth.js";
+import { awardPetProgress } from "../utils/petGrowth.js";
 
 const router = express.Router();
 
@@ -11,15 +11,172 @@ export const FOOD_ITEMS = {
   matcha: { id: "matcha", name: "Iced Matcha", cost: 15, hunger: 14, happiness: 7, energy: 16, xp: 10 },
 };
 
+export const CONSUMABLE_ITEMS = [
+  {
+    id: "treat-boba",
+    type: "treat",
+    category: "Treats",
+    name: "Matcha Boba",
+    cost: 15,
+    rarity: "Common",
+    energyDelta: 18,
+    happinessDelta: 6,
+    hungerDelta: 8,
+    xpDelta: 8,
+    description: "Creamy oat-milk matcha pearl boost (+18 Energy, +6 Happy)",
+  },
+  {
+    id: "treat-ramen",
+    type: "treat",
+    category: "Treats",
+    name: "Warm Ramen",
+    cost: 25,
+    rarity: "Rare",
+    energyDelta: 24,
+    happinessDelta: 14,
+    hungerDelta: 25,
+    xpDelta: 14,
+    description: "Steaming comfort bowl (+24 Energy, +14 Happy, +25 Hunger)",
+  },
+  {
+    id: "toy-laser",
+    type: "treat",
+    category: "Treats",
+    name: "Laser Pointer",
+    cost: 20,
+    rarity: "Rare",
+    energyDelta: 8,
+    happinessDelta: 20,
+    hungerDelta: -3,
+    xpDelta: 12,
+    description: "Playful chase session (+20 Happy, +8 Energy)",
+  },
+];
+
 export const SHOP_ITEMS = [
-  { id: "hat-sprout", type: "hat", name: "Leaf Crown", cost: 30, description: "Fresh botanical halo" },
-  { id: "hat-beanie", type: "hat", name: "Lavender Beanie", cost: 45, description: "Cozy late-night study knit" },
-  { id: "hat-headphones", type: "hat", name: "Lo-fi Headphones", cost: 60, description: "Focus beats mode" },
-  { id: "hat-star", type: "hat", name: "Starry Halo", cost: 80, description: "Glowing cosmic aura" },
-  { id: "bg-lavender", type: "bg", name: "Soft Lavender", cost: 0, description: "Signature MindPet glow" },
-  { id: "bg-sky", type: "bg", name: "Cloudy Sky", cost: 35, description: "Breezy pastel blue" },
-  { id: "bg-sunset", type: "bg", name: "Campus Sunset", cost: 50, description: "Warm golden-hour gradient" },
-  { id: "bg-night", type: "bg", name: "Midnight Study", cost: 70, description: "Calm starry twilight" },
+  // Hats
+  {
+    id: "hat-sprout",
+    type: "hat",
+    category: "Hats",
+    name: "Leaf Crown",
+    cost: 30,
+    rarity: "Common",
+    description: "Fresh botanical halo",
+  },
+  {
+    id: "hat-beanie",
+    type: "hat",
+    category: "Hats",
+    name: "Lavender Beanie",
+    cost: 45,
+    rarity: "Rare",
+    description: "Cozy late-night study knit",
+  },
+  {
+    id: "hat-headphones",
+    type: "hat",
+    category: "Hats",
+    name: "Lo-fi Headphones",
+    cost: 0,
+    rarity: "Milestone",
+    milestone: {
+      kind: "activities",
+      target: 5,
+      unitLabel: "wellness/focus activities",
+    },
+    description: "Focus beats mode — unlock via 5 completed activities",
+  },
+  {
+    id: "hat-star",
+    type: "hat",
+    category: "Hats",
+    name: "Starry Halo",
+    cost: 0,
+    rarity: "Milestone",
+    milestone: {
+      kind: "sleep7h",
+      target: 7,
+      unitLabel: "nights of 7h+ sleep",
+    },
+    description: "Glowing cosmic aura — unlock via 7 nights of 7+ hrs sleep",
+  },
+
+  // Room Decor Props
+  {
+    id: "decor-window",
+    type: "decor",
+    category: "Rooms",
+    name: "Smart Window",
+    cost: 0,
+    rarity: "Common",
+    description: "Shifts sunny, sunset & starry night with local time (+ rain toggle)",
+  },
+  {
+    id: "decor-lamp",
+    type: "decor",
+    category: "Rooms",
+    name: "Desk Lamp",
+    cost: 25,
+    rarity: "Common",
+    description: "Auto-glows warmly at night (7 PM–6 AM) or click to toggle",
+  },
+  {
+    id: "decor-plant",
+    type: "decor",
+    category: "Rooms",
+    name: "Potted Plant",
+    cost: 35,
+    rarity: "Rare",
+    description: "Grows from sprout to blooming based on your habit streak",
+  },
+  {
+    id: "decor-bookshelf",
+    type: "decor",
+    category: "Rooms",
+    name: "Bookshelf",
+    cost: 45,
+    rarity: "Rare",
+    description: "Cozy study shelf with stacked books & warm mug",
+  },
+
+  // Room Background Themes
+  {
+    id: "bg-lavender",
+    type: "bg",
+    category: "Rooms",
+    name: "Soft Lavender",
+    cost: 0,
+    rarity: "Common",
+    description: "Signature MindPet glow",
+  },
+  {
+    id: "bg-sky",
+    type: "bg",
+    category: "Rooms",
+    name: "Cloudy Sky",
+    cost: 35,
+    rarity: "Common",
+    description: "Breezy pastel blue",
+  },
+  {
+    id: "bg-sunset",
+    type: "bg",
+    category: "Rooms",
+    name: "Campus Sunset",
+    cost: 50,
+    rarity: "Rare",
+    description: "Warm golden-hour gradient",
+  },
+  {
+    id: "bg-night",
+    type: "bg",
+    category: "Rooms",
+    name: "Midnight Study",
+    cost: 70,
+    rarity: "Rare",
+    description: "Calm starry twilight",
+  },
 ];
 
 const COOLDOWNS_MS = {
@@ -35,8 +192,20 @@ function getRemainingMs(lastAt, cooldownMs) {
   return Math.max(0, cooldownMs - elapsed);
 }
 
+function safeJsonArray(raw, fallback) {
+  try {
+    const parsed = JSON.parse(raw || "");
+    return Array.isArray(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function serializePet(pet) {
-  const unlockedItems = JSON.parse(pet.unlockedItems || '["bg-lavender"]');
+  const unlockedRaw = safeJsonArray(pet.unlockedItems, ["bg-lavender", "decor-window"]);
+  const unlockedItems = Array.from(new Set(["bg-lavender", "decor-window", ...unlockedRaw]));
+  const roomDecor = safeJsonArray(pet.roomDecor, ["decor-window"]);
+
   const now = Date.now();
   const isSleeping = pet.sleepingUntil ? new Date(pet.sleepingUntil).getTime() > now : false;
   const sleepRemainingMs = pet.sleepingUntil
@@ -46,6 +215,9 @@ function serializePet(pet) {
   return {
     ...pet,
     unlockedItems,
+    roomDecor,
+    lampOverride: pet.lampOverride ?? null,
+    windowWeather: pet.windowWeather || "auto",
     isSleeping,
     sleepRemainingMs,
     cooldowns: {
@@ -55,6 +227,53 @@ function serializePet(pet) {
       cuddleMs: getRemainingMs(pet.lastCuddledAt, COOLDOWNS_MS.cuddle),
     },
   };
+}
+
+async function getUserWellnessStats(userId) {
+  const [habits, sleepLogs, activityCount] = await Promise.all([
+    prisma.habit.findMany({
+      where: { userId },
+      select: { id: true, currentStreak: true, isSleepTracker: true },
+    }),
+    prisma.habitLog.findMany({
+      where: {
+        userId,
+        completed: true,
+        value: { gte: 7 },
+        habit: { isSleepTracker: true },
+      },
+      select: { dateKey: true },
+    }),
+    prisma.activityLog.count({ where: { userId } }),
+  ]);
+
+  const topHabitStreak = habits.reduce((max, h) => Math.max(max, h.currentStreak), 0);
+  const sleep7hDays = new Set(sleepLogs.map((l) => l.dateKey)).size;
+
+  return {
+    topHabitStreak,
+    sleep7hDays,
+    activityCount,
+  };
+}
+
+function enrichShopItems(stats) {
+  return SHOP_ITEMS.map((item) => {
+    if (!item.milestone) return item;
+    const current =
+      item.milestone.kind === "sleep7h" ? stats.sleep7hDays : stats.activityCount;
+    const target = item.milestone.target;
+    return {
+      ...item,
+      milestoneProgress: {
+        current: Math.min(current, target),
+        rawCurrent: current,
+        target,
+        met: current >= target,
+        label: `${Math.min(current, target)} / ${target} ${item.milestone.unitLabel}`,
+      },
+    };
+  });
 }
 
 async function getOrCreatePet(userId) {
@@ -67,11 +286,23 @@ async function getOrCreatePet(userId) {
 
 router.get("/", requireAuth, async (req, res) => {
   try {
-    const pet = await getOrCreatePet(req.user.id);
+    const [pet, stats, recentConsumables] = await Promise.all([
+      getOrCreatePet(req.user.id),
+      getUserWellnessStats(req.user.id),
+      prisma.petConsumableLog.findMany({
+        where: { userId: req.user.id },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+      }),
+    ]);
+
     return res.json({
       pet: serializePet(pet),
       foodItems: Object.values(FOOD_ITEMS),
-      shopItems: SHOP_ITEMS,
+      shopItems: enrichShopItems(stats),
+      consumableItems: CONSUMABLE_ITEMS,
+      recentConsumables,
+      wellnessStats: stats,
     });
   } catch (err) {
     console.error("Get pet error:", err);
@@ -82,8 +313,9 @@ router.get("/", requireAuth, async (req, res) => {
 router.patch("/", requireAuth, async (req, res) => {
   try {
     const pet = await getOrCreatePet(req.user.id);
-    const { name, equippedHat, equippedBg } = req.body || {};
-    const unlocked = JSON.parse(pet.unlockedItems || '["bg-lavender"]');
+    const { name, equippedHat, equippedBg, roomDecor, lampOverride, windowWeather } =
+      req.body || {};
+    const unlocked = serializePet(pet).unlockedItems;
     const data = {};
 
     if (typeof name === "string" && name.trim()) {
@@ -104,6 +336,20 @@ router.patch("/", requireAuth, async (req, res) => {
       } else {
         return res.status(400).json({ error: "Unlock this background in the shop first!" });
       }
+    }
+    if (Array.isArray(roomDecor)) {
+      const validDecor = roomDecor.filter(
+        (id) => typeof id === "string" && id.startsWith("decor-") && unlocked.includes(id)
+      );
+      data.roomDecor = JSON.stringify(Array.from(new Set(validDecor)));
+    }
+    if (lampOverride !== undefined) {
+      if (lampOverride === null || lampOverride === "on" || lampOverride === "off") {
+        data.lampOverride = lampOverride;
+      }
+    }
+    if (windowWeather === "auto" || windowWeather === "rainy") {
+      data.windowWeather = windowWeather;
     }
 
     const updated = await prisma.pet.update({ where: { userId: req.user.id }, data });
@@ -269,46 +515,156 @@ router.post("/cuddle", requireAuth, async (req, res) => {
 router.post("/shop/buy", requireAuth, async (req, res) => {
   try {
     const { itemId } = req.body || {};
-    const item = SHOP_ITEMS.find((i) => i.id === itemId);
+    const stats = await getUserWellnessStats(req.user.id);
+    const enrichedItems = enrichShopItems(stats);
+    const item = enrichedItems.find((i) => i.id === itemId);
+
     if (!item) {
       return res.status(404).json({ error: "Shop item not found." });
     }
 
     const pet = await getOrCreatePet(req.user.id);
-    const unlocked = JSON.parse(pet.unlockedItems || '["bg-lavender"]');
+    const serialized = serializePet(pet);
+    const unlocked = serialized.unlockedItems;
+    const currentDecor = serialized.roomDecor;
 
+    // Already unlocked: equip or toggle
     if (unlocked.includes(item.id)) {
-      const equipData = item.type === "hat" ? { equippedHat: item.id } : { equippedBg: item.id };
+      if (item.type === "decor") {
+        const isPlaced = currentDecor.includes(item.id);
+        const nextDecor = isPlaced
+          ? currentDecor.filter((id) => id !== item.id)
+          : [...currentDecor, item.id];
+        const updated = await prisma.pet.update({
+          where: { userId: req.user.id },
+          data: { roomDecor: JSON.stringify(nextDecor) },
+        });
+        return res.json({
+          pet: serializePet(updated),
+          message: isPlaced
+            ? `Stored ${item.name} away.`
+            : `Placed ${item.name} in ${pet.name}'s room!`,
+        });
+      }
+
+      const equipData =
+        item.type === "hat"
+          ? { equippedHat: pet.equippedHat === item.id ? null : item.id }
+          : { equippedBg: item.id };
       const equipped = await prisma.pet.update({
         where: { userId: req.user.id },
         data: equipData,
       });
-      return res.json({ pet: serializePet(equipped), message: `Equipped ${item.name}!` });
+      return res.json({
+        pet: serializePet(equipped),
+        message:
+          item.type === "hat" && equipped.equippedHat === null
+            ? `Unequipped ${item.name}.`
+            : `Equipped ${item.name}!`,
+      });
+    }
+
+    // Milestone-locked item verification
+    if (item.milestone && item.milestoneProgress && !item.milestoneProgress.met) {
+      return res.status(400).json({
+        error: `Milestone locked (${item.milestoneProgress.label})!`,
+      });
     }
 
     if (pet.coins < item.cost) {
-      return res.status(400).json({ error: `Need ${item.cost} coins to unlock ${item.name}.` });
+      return res.status(400).json({
+        error: `Need ${item.cost} coins to unlock ${item.name}.`,
+      });
     }
 
-    const nextUnlocked = [...unlocked, item.id];
-    const equipData = item.type === "hat" ? { equippedHat: item.id } : { equippedBg: item.id };
+    const nextUnlocked = Array.from(new Set([...unlocked, item.id]));
+    const updateData = {
+      coins: Math.max(0, pet.coins - item.cost),
+      unlockedItems: JSON.stringify(nextUnlocked),
+    };
+
+    if (item.type === "hat") {
+      updateData.equippedHat = item.id;
+    } else if (item.type === "bg") {
+      updateData.equippedBg = item.id;
+    } else if (item.type === "decor") {
+      updateData.roomDecor = JSON.stringify(Array.from(new Set([...currentDecor, item.id])));
+    }
 
     const updated = await prisma.pet.update({
       where: { userId: req.user.id },
-      data: {
-        coins: clampStat(pet.coins) >= 0 ? pet.coins - item.cost : 0,
-        unlockedItems: JSON.stringify(nextUnlocked),
-        ...equipData,
-      },
+      data: updateData,
     });
 
     return res.json({
       pet: serializePet(updated),
-      message: `Unlocked and equipped ${item.name}!`,
+      message: item.milestone
+        ? `Milestone unlocked & equipped ${item.name}!`
+        : `Unlocked and equipped ${item.name}!`,
     });
   } catch (err) {
     console.error("Buy shop item error:", err);
     return res.status(500).json({ error: "Failed to purchase item." });
+  }
+});
+
+router.post("/shop/consume", requireAuth, async (req, res) => {
+  try {
+    const { itemId } = req.body || {};
+    const item = CONSUMABLE_ITEMS.find((i) => i.id === itemId);
+    if (!item) {
+      return res.status(404).json({ error: "Consumable item not found." });
+    }
+
+    const pet = await getOrCreatePet(req.user.id);
+    if (pet.coins < item.cost) {
+      return res.status(400).json({
+        error: `Not enough coins! ${item.name} costs ${item.cost} coins.`,
+      });
+    }
+
+    await prisma.pet.update({
+      where: { userId: req.user.id },
+      data: { sleepingUntil: null },
+    });
+
+    const updated = await awardPetProgress(prisma, req.user.id, {
+      xpDelta: item.xpDelta,
+      coinsDelta: -item.cost,
+      energyDelta: item.energyDelta,
+      happinessDelta: item.happinessDelta,
+      hungerDelta: item.hungerDelta,
+    });
+
+    const log = await prisma.petConsumableLog.create({
+      data: {
+        userId: req.user.id,
+        petId: updated.id,
+        itemId: item.id,
+        itemName: item.name,
+        coinsSpent: item.cost,
+        energyDelta: item.energyDelta,
+        happinessDelta: item.happinessDelta,
+        hungerDelta: item.hungerDelta,
+      },
+    });
+
+    const recentConsumables = await prisma.petConsumableLog.findMany({
+      where: { userId: req.user.id },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+    });
+
+    return res.status(201).json({
+      pet: serializePet(updated),
+      log,
+      recentConsumables,
+      item,
+      message: `${updated.name} enjoyed ${item.name}! (+${item.energyDelta} Energy, +${item.happinessDelta} Happy)`,
+    });
+  } catch (err) {
+    console.error("Consume shop item error:", err);
+    return res.status(500).json({ error: "Failed to use treat or toy." });
   }
 });
 

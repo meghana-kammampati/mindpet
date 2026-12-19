@@ -48,7 +48,8 @@ router.post("/register", async (req, res) => {
             energy: 85,
             stage: "Egg",
             equippedBg: "bg-lavender",
-            unlockedItems: JSON.stringify(["bg-lavender"]),
+            unlockedItems: JSON.stringify(["bg-lavender", "decor-window"]),
+            roomDecor: JSON.stringify(["decor-window"]),
           },
         },
         habits: {

@@ -40,7 +40,10 @@ model Pet {
   stage         String    @default("Egg")
   equippedHat   String?
   equippedBg    String    @default("bg-lavender")
-  unlockedItems String    @default("[\"bg-lavender\"]")
+  unlockedItems String    @default("[\"bg-lavender\",\"decor-window\"]")
+  roomDecor     String    @default("[\"decor-window\"]")
+  lampOverride  String?
+  windowWeather String    @default("auto")
   lastFedAt     DateTime?
   lastPlayedAt  DateTime?
   lastNappedAt  DateTime?
@@ -48,6 +51,24 @@ model Pet {
   sleepingUntil DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+
+  consumableLogs PetConsumableLog[]
+}
+
+model PetConsumableLog {
+  id             String   @id @default(cuid())
+  userId         String
+  petId          String
+  pet            Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  itemId         String
+  itemName       String
+  coinsSpent     Int
+  energyDelta    Int      @default(0)
+  happinessDelta Int      @default(0)
+  hungerDelta    Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model MoodEntry {

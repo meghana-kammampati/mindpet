@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Utensils,
@@ -25,10 +25,13 @@ import {
   Wand2,
   Palette,
   Crown,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { ApiError, apiRequest } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { PetRoomScene } from "../components/pet/PetRoomScene";
+import { petAudio } from "../utils/petAudio";
 import type {
   ConsumableItem,
   Pet,
@@ -170,6 +173,32 @@ export function PetPage() {
   const [nameInput, setNameInput] = useState("");
   const [showFeedMenu, setShowFeedMenu] = useState(false);
 
+  // Interactive Cuddle & Cozy Power-Nap states
+  const POWER_NAP_SECONDS = 8;
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [isPetting, setIsPetting] = useState(false);
+  const [isWaking, setIsWaking] = useState(false);
+  const [cuddleProgress, setCuddleProgress] = useState(0);
+  const [cuddleModeActive, setCuddleModeActive] = useState(false);
+  const [napSecondsLeft, setNapSecondsLeft] = useState(0);
+  const holdTimerRef = useRef<number | null>(null);
+  const petSquishTimeoutRef = useRef<number | null>(null);
+  const cuddleSubmittingRef = useRef(false);
+  const suppressNextTapRef = useRef(false);
+  const soundEnabledRef = useRef(soundEnabled);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) window.clearInterval(holdTimerRef.current);
+      if (petSquishTimeoutRef.current) window.clearTimeout(petSquishTimeoutRef.current);
+      petAudio.cleanup();
+    };
+  }, []);
+
   // Shop Tabs & Live Preview
   const [activeTab, setActiveTab] = useState<ShopTab>("Hats");
   const [previewItem, setPreviewItem] = useState<ShopItem | null>(null);
@@ -198,7 +227,12 @@ export function PetPage() {
       setRecentConsumables(res.recentConsumables || []);
       if (res.wellnessStats) setWellnessStats(res.wellnessStats);
       setNameInput(res.pet.name);
-      if (res.pet.isSleeping) setAnimState("sleeping");
+      if (res.pet.isSleeping) {
+        setAnimState("sleeping");
+        setNapSecondsLeft(
+          Math.max(1, Math.min(POWER_NAP_SECONDS, Math.ceil((res.pet.sleepRemainingMs || 8000) / 1000)))
+        );
+      }
     } catch (err) {
       console.error(err);
     }
@@ -208,7 +242,7 @@ export function PetPage() {
     loadPet();
   }, []);
 
-  // Countdown tick for cooldowns / sleeping state
+  // Countdown tick for cooldowns
   useEffect(() => {
     const id = setInterval(() => {
       setPet((prev) => {
@@ -216,9 +250,6 @@ export function PetPage() {
         const cd = prev.cooldowns;
         const nextSleepMs = Math.max(0, (prev.sleepRemainingMs || 0) - 1000);
         const stillSleeping = nextSleepMs > 0;
-        if (prev.isSleeping && !stillSleeping) {
-          setAnimState("idle");
-        }
         return {
           ...prev,
           isSleeping: stillSleeping,
@@ -236,6 +267,19 @@ export function PetPage() {
     }, 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Cozy Power-Nap countdown timer
+  useEffect(() => {
+    if (animState !== "sleeping" || napSecondsLeft <= 0) return;
+    const id = window.setTimeout(() => {
+      if (napSecondsLeft <= 1) {
+        handleWakeUp(false);
+      } else {
+        setNapSecondsLeft((s) => s - 1);
+      }
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [animState, napSecondsLeft]);
 
   // Mini-game timer
   useEffect(() => {
@@ -325,6 +369,7 @@ export function PetPage() {
   };
 
   const handleNap = async () => {
+    void petAudio.unlock();
     try {
       const res = await apiRequest<{ pet: Pet; message: string }>("/api/pet/nap", {
         method: "POST",
@@ -332,13 +377,47 @@ export function PetPage() {
       setPet(res.pet);
       syncGlobalPet(res.pet);
       setMessage(res.message);
+      setCuddleModeActive(false);
+      setCuddleProgress(0);
+      setNapSecondsLeft(POWER_NAP_SECONDS);
       setAnimState("sleeping");
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : "Could not start nap.");
     }
   };
 
-  const handleCuddle = async () => {
+  const handleWakeUp = (early = true) => {
+    setNapSecondsLeft(0);
+    setAnimState("idle");
+    setIsWaking(true);
+    void petAudio.playWakeChime(soundEnabledRef.current);
+    setBurstLabel(early ? "Awake & Cozy!" : "Rested! +30 Energy");
+    setMessage(
+      `${pet?.name || "Mochi"} stretched awake feeling refreshed!`
+    );
+    window.setTimeout(() => {
+      setIsWaking(false);
+      setBurstLabel(null);
+    }, 1800);
+  };
+
+  const completeCuddleReward = async (fromHold = false) => {
+    if (cuddleSubmittingRef.current) return;
+    cuddleSubmittingRef.current = true;
+    if (fromHold) {
+      suppressNextTapRef.current = true;
+      window.setTimeout(() => {
+        suppressNextTapRef.current = false;
+      }, 350);
+    }
+    if (holdTimerRef.current) {
+      window.clearInterval(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setIsPetting(false);
+    setCuddleModeActive(false);
+    setCuddleProgress(0);
+
     try {
       const res = await apiRequest<{ pet: Pet; message: string }>("/api/pet/cuddle", {
         method: "POST",
@@ -346,10 +425,81 @@ export function PetPage() {
       setPet(res.pet);
       syncGlobalPet(res.pet);
       setMessage(res.message);
-      triggerBurst("+12 Happy!", "cuddling");
+      void petAudio.playCuddleCelebration(soundEnabledRef.current);
+      triggerBurst("+12 Happy! +8 XP", "celebrating");
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : "Cooldown active.");
+    } finally {
+      cuddleSubmittingRef.current = false;
     }
+  };
+
+  const advanceCuddleMeter = (delta: number) => {
+    if (!pet || animState === "sleeping") return;
+    const cooldownLeft = pet.cooldowns?.cuddleMs || 0;
+
+    setIsPetting(true);
+    if (petSquishTimeoutRef.current) window.clearTimeout(petSquishTimeoutRef.current);
+    petSquishTimeoutRef.current = window.setTimeout(() => setIsPetting(false), 450);
+
+    if (cooldownLeft > 0) {
+      void petAudio.playPurrTap(0, soundEnabledRef.current);
+      setMessage(
+        `${pet.name} loves the attention! Next heart reward ready in ${Math.ceil(cooldownLeft / 1000)}s.`
+      );
+      return;
+    }
+
+    setCuddleModeActive(true);
+    setCuddleProgress((prev) => {
+      const next = Math.min(100, prev + delta);
+      const step = next >= 68 ? 2 : next >= 34 ? 1 : 0;
+      void petAudio.playPurrTap(step, soundEnabledRef.current);
+      if (next >= 100) {
+        window.setTimeout(() => {
+          void completeCuddleReward();
+        }, 60);
+      }
+      return next;
+    });
+  };
+
+  const handlePetHoldStart = () => {
+    if (!pet || animState === "sleeping") return;
+    void petAudio.unlock();
+    const cooldownLeft = pet.cooldowns?.cuddleMs || 0;
+    if (cooldownLeft > 0) return;
+
+    setCuddleModeActive(true);
+    setIsPetting(true);
+    if (holdTimerRef.current) window.clearInterval(holdTimerRef.current);
+    holdTimerRef.current = window.setInterval(() => {
+      setCuddleProgress((prev) => {
+        const next = Math.min(100, prev + 7); // ~1.45s hold to fill
+        if (Math.floor(prev / 33) < Math.floor(next / 33) && next < 100) {
+          void petAudio.playPurrTap(Math.floor(next / 33), soundEnabledRef.current);
+        }
+        if (next >= 100) {
+          window.setTimeout(() => {
+            void completeCuddleReward(true);
+          }, 50);
+        }
+        return next;
+      });
+    }, 100);
+  };
+
+  const handlePetHoldEnd = () => {
+    if (holdTimerRef.current) {
+      window.clearInterval(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    window.setTimeout(() => setIsPetting(false), 250);
+  };
+
+  const handleCuddleButton = () => {
+    void petAudio.unlock();
+    advanceCuddleMeter(34);
   };
 
   const handleShopItem = async (itemId: string) => {
@@ -460,9 +610,28 @@ export function PetPage() {
             Stage: <span className="font-bold text-purple-700">{pet.stage}</span> (Egg → Baby → Teen → Evolved Guardian)
           </p>
         </div>
-        <div className="inline-flex items-center gap-2 rounded-full bg-amber-50 border border-amber-200 px-4 py-1.5 text-sm font-bold text-amber-800">
-          <Coins className="h-4 w-4 text-amber-500" />
-          {pet.coins} Coins
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              if (next) void petAudio.unlock();
+            }}
+            aria-label={soundEnabled ? "Mute pet sounds" : "Unmute pet sounds"}
+            className="inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-white px-3 py-1.5 text-xs font-bold text-purple-800 hover:bg-purple-50"
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5 text-[#A855F7]" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+            )}
+            {soundEnabled ? "SFX On" : "Muted"}
+          </button>
+          <div className="inline-flex items-center gap-2 rounded-full bg-amber-50 border border-amber-200 px-4 py-1.5 text-sm font-bold text-amber-800">
+            <Coins className="h-4 w-4 text-amber-500" />
+            {pet.coins} Coins
+          </div>
         </div>
       </div>
 
@@ -535,7 +704,26 @@ export function PetPage() {
             topHabitStreak={wellnessStats.topHabitStreak}
             previewLabel={previewItem ? previewItem.name : null}
             burstLabel={burstLabel}
-            onPetClick={cd.cuddleMs === 0 ? handleCuddle : undefined}
+            isPetting={isPetting}
+            isWaking={isWaking}
+            cuddleProgress={cuddleProgress}
+            cuddleModeActive={cuddleModeActive}
+            napProgressPct={
+              animState === "sleeping"
+                ? ((POWER_NAP_SECONDS - napSecondsLeft) / POWER_NAP_SECONDS) * 100
+                : 0
+            }
+            napSecondsLeft={napSecondsLeft}
+            onPetTap={() => {
+              if (suppressNextTapRef.current) {
+                suppressNextTapRef.current = false;
+                return;
+              }
+              advanceCuddleMeter(34);
+            }}
+            onPetHoldStart={handlePetHoldStart}
+            onPetHoldEnd={handlePetHoldEnd}
+            onWakeUp={() => handleWakeUp(true)}
             onToggleLamp={handleToggleLamp}
             onToggleWindowWeather={handleToggleWindowWeather}
           />
@@ -614,12 +802,16 @@ export function PetPage() {
 
             <button
               type="button"
-              disabled={cd.cuddleMs > 0}
-              onClick={handleCuddle}
+              disabled={cd.cuddleMs > 0 || animState === "sleeping"}
+              onClick={handleCuddleButton}
               className="flex flex-col items-center gap-1 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-900 transition hover:bg-rose-100 disabled:opacity-50"
             >
               <Heart className="h-5 w-5 text-rose-500" />
-              Cuddle {cd.cuddleMs > 0 ? `(${Math.ceil(cd.cuddleMs / 1000)}s)` : ""}
+              {cd.cuddleMs > 0
+                ? `Cuddle (${Math.ceil(cd.cuddleMs / 1000)}s)`
+                : cuddleProgress > 0
+                ? `Cuddle (${Math.round(cuddleProgress)}%)`
+                : "Cuddle"}
             </button>
           </div>
 
